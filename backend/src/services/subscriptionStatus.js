@@ -9,12 +9,18 @@ export async function attachPaymentStatus(subscriptions) {
   const ids = subscriptions.map((s) => s.id);
   const { data: payments, error } = await supabase
     .from('payments')
-    .select('subscription_id, amount')
+    .select('subscription_id, member_id, gym_id, amount')
     .in('subscription_id', ids);
   if (error) throw error;
 
+  // Only a payment by the subscription's own member in the same gym counts
+  // toward its balance, so a mis-attributed payment can never mark someone
+  // else's membership as paid.
+  const byId = new Map(subscriptions.map((s) => [s.id, s]));
   const paidBySubscription = {};
   for (const p of payments || []) {
+    const sub = byId.get(p.subscription_id);
+    if (!sub || p.member_id !== sub.member_id || p.gym_id !== sub.gym_id) continue;
     paidBySubscription[p.subscription_id] = (paidBySubscription[p.subscription_id] || 0) + Number(p.amount);
   }
 

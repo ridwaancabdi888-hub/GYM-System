@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
-import { requireFields, ValidationError } from '../utils/validate.js';
+import { parseOptionalIsoDate, requireFields, ValidationError } from '../utils/validate.js';
+import { addDaysToIsoDate, todayIsoDate } from '../utils/dates.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { logActivity } from '../services/activityLogger.js';
 import { computePaymentStatus } from '../utils/paymentStatus.js';
@@ -33,6 +34,8 @@ export const listSubscriptions = asyncHandler(async (req, res) => {
 export const createSubscription = asyncHandler(async (req, res) => {
   requireFields(req.body, ['memberId', 'planId']);
   const { memberId, planId } = req.body;
+  // An invalid startDate used to throw a RangeError (500) from toISOString.
+  const startDate = parseOptionalIsoDate(req.body.startDate, 'startDate') || todayIsoDate();
 
   const { data: member } = await supabase.from('members').select('id, full_name').eq('id', memberId).eq('gym_id', req.gymId).maybeSingle();
   if (!member) throw new ValidationError('Member not found in this gym');
@@ -40,10 +43,7 @@ export const createSubscription = asyncHandler(async (req, res) => {
   const { data: plan } = await supabase.from('membership_plans').select('id, name, duration_days, price').eq('id', planId).eq('gym_id', req.gymId).maybeSingle();
   if (!plan) throw new ValidationError('Plan not found in this gym');
 
-  const startDate = req.body.startDate || new Date().toISOString().slice(0, 10);
-  const end = new Date(startDate);
-  end.setDate(end.getDate() + plan.duration_days);
-  const endDate = end.toISOString().slice(0, 10);
+  const endDate = addDaysToIsoDate(startDate, plan.duration_days);
 
   const { data: subscription, error } = await supabase
     .from('subscriptions')

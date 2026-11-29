@@ -97,7 +97,7 @@ export default function MembershipPlans() {
           </FormField>
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Duration (days)" required>
-              <Input required type="number" min={1} value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} />
+              <Input required type="number" min={1} max={3650} step={1} value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} />
             </FormField>
             <FormField label="Price ($)" required>
               <Input required type="number" min={0} step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />

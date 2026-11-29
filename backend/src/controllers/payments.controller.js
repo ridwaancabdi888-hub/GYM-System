@@ -1,5 +1,13 @@
 import { supabase } from '../config/supabase.js';
-import { requireFields, ValidationError } from '../utils/validate.js';
+import {
+  normalizeOptionalText,
+  parseMoney,
+  parseOptionalIsoDate,
+  parsePagination,
+  requireFields,
+  ValidationError,
+} from '../utils/validate.js';
+import { todayIsoDate } from '../utils/dates.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { logActivity } from '../services/activityLogger.js';
 import { listLatestSubscriptionsWithStatus } from '../services/subscriptionStatus.js';
@@ -37,7 +45,11 @@ export const lookupMembers = asyncHandler(async (req, res) => {
 });
 
 export const listPayments = asyncHandler(async (req, res) => {
-  const { memberId, from, to, page = 1, pageSize = 20 } = req.query;
+  const { memberId } = req.query;
+  const from = parseOptionalIsoDate(req.query.from, 'from');
+  const to = parseOptionalIsoDate(req.query.to, 'to');
+  const { page, pageSize } = parsePagination(req.query);
+
   let query = supabase
     .from('payments')
     .select('*, members(full_name, member_code), users(full_name)', { count: 'exact' })
@@ -48,30 +60,45 @@ export const listPayments = asyncHandler(async (req, res) => {
   if (from) query = query.gte('payment_date', from);
   if (to) query = query.lte('payment_date', to);
 
-  const fromIdx = (Number(page) - 1) * Number(pageSize);
-  const toIdx = fromIdx + Number(pageSize) - 1;
-  query = query.range(fromIdx, toIdx);
+  const fromIdx = (page - 1) * pageSize;
+  query = query.range(fromIdx, fromIdx + pageSize - 1);
 
   const { data, error, count } = await query;
   if (error) throw error;
-  res.json({ payments: data, total: count, page: Number(page), pageSize: Number(pageSize) });
+  res.json({ payments: data, total: count, page, pageSize });
 });
 
 export const createPayment = asyncHandler(async (req, res) => {
   requireFields(req.body, ['memberId', 'amount', 'method']);
-  const { memberId, amount, method, subscriptionId, paymentDate, notes } = req.body;
+  const { memberId, method, subscriptionId } = req.body;
 
   if (!METHODS.includes(method)) throw new ValidationError(`method must be one of: ${METHODS.join(', ')}`);
-  if (Number(amount) < 0) throw new ValidationError('amount must be zero or positive');
+  // A $0 payment records nothing but still produces a receipt and an
+  // activity-log entry, so a payment must be a positive amount.
+  const amount = parseMoney(req.body.amount, 'amount', { allowZero: false });
+  const paymentDate = parseOptionalIsoDate(req.body.paymentDate, 'paymentDate') || todayIsoDate();
+  const notes = normalizeOptionalText(req.body.notes, 'notes') ?? null;
 
   const { data: member } = await supabase.from('members').select('id, full_name').eq('id', memberId).eq('gym_id', req.gymId).maybeSingle();
   if (!member) throw new ValidationError('Member not found in this gym');
 
   // A payment counts toward a membership cycle's balance, so unless the
   // caller names one explicitly, attribute it to the member's current
-  // (most recently created) subscription.
-  let resolvedSubscriptionId = subscriptionId || null;
-  if (!resolvedSubscriptionId) {
+  // (most recently created) subscription. An explicit subscription must
+  // belong to this member in this gym — otherwise the payment would be
+  // credited to someone else's balance (possibly in another gym).
+  let resolvedSubscriptionId = null;
+  if (subscriptionId) {
+    const { data: ownSub } = await supabase
+      .from('subscriptions')
+      .select('id')
+      .eq('id', subscriptionId)
+      .eq('member_id', memberId)
+      .eq('gym_id', req.gymId)
+      .maybeSingle();
+    if (!ownSub) throw new ValidationError('subscriptionId does not belong to this member');
+    resolvedSubscriptionId = ownSub.id;
+  } else {
     const { data: latestSub } = await supabase
       .from('subscriptions')
       .select('id')
@@ -91,15 +118,15 @@ export const createPayment = asyncHandler(async (req, res) => {
       subscription_id: resolvedSubscriptionId,
       amount,
       method,
-      payment_date: paymentDate || new Date().toISOString().slice(0, 10),
+      payment_date: paymentDate,
       received_by: req.auth.id,
-      notes: notes || null,
+      notes,
     })
     .select()
     .single();
   if (error) throw error;
 
-  await logActivity({ gymId: req.gymId, userId: req.auth.id, action: `Received $${Number(amount).toFixed(2)} payment from ${member.full_name}`, relatedTable: 'payments', relatedId: payment.id });
+  await logActivity({ gymId: req.gymId, userId: req.auth.id, action: `Received $${amount.toFixed(2)} payment from ${member.full_name}`, relatedTable: 'payments', relatedId: payment.id });
 
   res.status(201).json({ payment });
 });
