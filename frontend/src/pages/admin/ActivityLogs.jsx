@@ -3,20 +3,26 @@ import api, { apiErrorMessage } from '../../services/api.js';
 import { useToast } from '../../components/Toast.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import { Input } from '../../components/FormField.jsx';
+import Pagination from '../../components/Pagination.jsx';
+
+const PAGE_SIZE = 30;
 
 export default function ActivityLogs() {
   const toast = useToast();
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
 
   async function load() {
     setLoading(true);
     try {
-      const params = {};
+      const params = { page, pageSize: PAGE_SIZE };
       if (date) params.date = date;
       const { data } = await api.get('/activity-logs', { params });
       setLogs(data.activityLogs);
+      setTotal(data.total || 0);
     } catch (err) {
       toast.error(apiErrorMessage(err));
     } finally {
@@ -27,7 +33,7 @@ export default function ActivityLogs() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date]);
+  }, [date, page]);
 
   return (
     <div>
@@ -37,7 +43,15 @@ export default function ActivityLogs() {
       </div>
 
       <div className="mb-4">
-        <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="max-w-[200px]" />
+        <Input
+          type="date"
+          value={date}
+          onChange={(e) => {
+            setDate(e.target.value);
+            setPage(1);
+          }}
+          className="max-w-[200px]"
+        />
       </div>
 
       <DataTable
@@ -51,6 +65,7 @@ export default function ActivityLogs() {
           { key: 'action', header: 'Action' },
         ]}
       />
+      <Pagination label="Activity log pages" page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} disabled={loading} />
     </div>
   );
 }

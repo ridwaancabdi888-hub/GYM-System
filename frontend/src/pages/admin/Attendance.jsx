@@ -3,15 +3,24 @@ import api, { apiErrorMessage } from '../../services/api.js';
 import { useToast } from '../../components/Toast.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import { Button, Input } from '../../components/FormField.jsx';
+import Pagination from '../../components/Pagination.jsx';
 import { createLatestRequestGuard, memberLookupStatus } from '../../utils/latestRequest.js';
 
 const SCAN_COOLDOWN_MS = 2000;
 const MEMBER_CODE_PATTERN = /^M\d+$/i;
+const PAGE_SIZE = 30;
 
 export default function Attendance() {
   const toast = useToast();
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  // load() also runs from the QR scanner callback, which keeps the closure of
+  // the render that opened the camera: read the page from a ref so a scan
+  // refreshes the page that is on screen now.
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const [search, setSearch] = useState('');
   const [options, setOptions] = useState([]);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -28,8 +37,11 @@ export default function Attendance() {
   async function load() {
     setLoading(true);
     try {
-      const { data } = await api.get('/attendance', { params: { date: new Date().toISOString().slice(0, 10) } });
+      const { data } = await api.get('/attendance', {
+        params: { date: new Date().toISOString().slice(0, 10), page: pageRef.current, pageSize: PAGE_SIZE },
+      });
       setRecords(data.attendance);
+      setTotal(data.total || 0);
     } catch (err) {
       toast.error(apiErrorMessage(err));
     } finally {
@@ -40,7 +52,7 @@ export default function Attendance() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     const query = search.trim();
@@ -272,6 +284,7 @@ export default function Attendance() {
           { key: 'recorded_by', header: 'Recorded By', render: (r) => r.users?.full_name || '—' },
         ]}
       />
+      <Pagination label="Today's check-ins pages" page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} disabled={loading} />
     </div>
   );
 }

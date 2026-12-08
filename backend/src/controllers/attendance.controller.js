@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
-import { requireFields, ValidationError } from '../utils/validate.js';
+import { parseOptionalIsoDate, parseOptionalUuid, parsePagination, ValidationError } from '../utils/validate.js';
+import { memberSearchFilter } from '../utils/search.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { logActivity } from '../services/activityLogger.js';
 import { computeMemberStatus } from '../utils/memberStatus.js';
@@ -8,15 +9,15 @@ import { computeMemberStatus } from '../utils/memberStatus.js';
 // permission (e.g. a Receptionist), so they can search a member to check in
 // without needing the broader "members" permission.
 export const lookupMembers = asyncHandler(async (req, res) => {
-  const { search = '' } = req.query;
+  const searchFilter = memberSearchFilter(req.query.search);
   let query = supabase
     .from('members')
     .select('id, member_code, full_name, phone, status, expiry_date')
     .eq('gym_id', req.gymId)
     .limit(10);
 
-  if (search) {
-    query = query.or(`full_name.ilike.%${search}%,member_code.ilike.%${search}%,phone.ilike.%${search}%`);
+  if (searchFilter) {
+    query = query.or(searchFilter);
   }
 
   const { data, error } = await query;
@@ -25,24 +26,27 @@ export const lookupMembers = asyncHandler(async (req, res) => {
 });
 
 export const listAttendance = asyncHandler(async (req, res) => {
-  const { date, memberId, page = 1, pageSize = 30 } = req.query;
+  const date = parseOptionalIsoDate(req.query.date, 'date');
+  const memberId = parseOptionalUuid(req.query.memberId, 'memberId');
+  const { page, pageSize } = parsePagination(req.query, { defaultPageSize: 30 });
+
   let query = supabase
     .from('attendance')
     .select('*, members(full_name, member_code), users(full_name)', { count: 'exact' })
     .eq('gym_id', req.gymId)
     .order('check_in_date', { ascending: false })
-    .order('check_in_time', { ascending: false });
+    .order('check_in_time', { ascending: false })
+    .order('id', { ascending: true });
 
   if (date) query = query.eq('check_in_date', date);
   if (memberId) query = query.eq('member_id', memberId);
 
-  const from = (Number(page) - 1) * Number(pageSize);
-  const to = from + Number(pageSize) - 1;
-  query = query.range(from, to);
+  const from = (page - 1) * pageSize;
+  query = query.range(from, from + pageSize - 1);
 
   const { data, error, count } = await query;
   if (error) throw error;
-  res.json({ attendance: data, total: count });
+  res.json({ attendance: data, total: count, page, pageSize });
 });
 
 // Accepts either { memberId } or { memberCode } (from search or QR scan).

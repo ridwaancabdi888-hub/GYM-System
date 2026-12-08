@@ -87,6 +87,17 @@ export function parseOptionalIsoDate(value, field) {
   return value;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Optional record id used as a filter (?memberId=…): omitted/blank →
+// undefined, otherwise it must be a UUID. Postgres rejects anything else
+// with an error that used to surface as a 500.
+export function parseOptionalUuid(value, field) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !UUID.test(value)) throw new ValidationError(`${field} must be a valid id`);
+  return value;
+}
+
 // List endpoints: page >= 1 and 1 <= pageSize <= maxPageSize. Bad values
 // fall back to the defaults instead of producing a NaN range query.
 export function parsePagination({ page, pageSize } = {}, { defaultPageSize = 20, maxPageSize = 100 } = {}) {

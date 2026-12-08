@@ -6,9 +6,12 @@ import DataTable from '../../components/DataTable.jsx';
 import Badge from '../../components/Badge.jsx';
 import Modal from '../../components/Modal.jsx';
 import MemberLoginDetails from '../../components/MemberLoginDetails.jsx';
+import Pagination from '../../components/Pagination.jsx';
+import { clampPage } from '../../utils/pagination.js';
 import { Button, FormField, Input, Select } from '../../components/FormField.jsx';
 
 const emptyForm = { fullName: '', phone: '', gender: 'male', membershipPlanId: '' };
+const PAGE_SIZE = 20;
 
 export default function Members() {
   const toast = useToast();
@@ -17,6 +20,8 @@ export default function Members() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
@@ -26,11 +31,19 @@ export default function Members() {
   async function load() {
     setLoading(true);
     try {
-      const params = {};
+      const params = { page, pageSize: PAGE_SIZE };
       if (search) params.search = search;
       if (status) params.status = status;
       const { data } = await api.get('/members', { params });
+      // The page we asked for can be past the end (e.g. its last member was
+      // deactivated and filtered out): jump to the last page that exists.
+      const lastValidPage = clampPage(page, data.total, PAGE_SIZE);
+      if (lastValidPage !== page) {
+        setPage(lastValidPage);
+        return;
+      }
       setMembers(data.members);
+      setTotal(data.total || 0);
     } catch (err) {
       toast.error(apiErrorMessage(err));
     } finally {
@@ -46,7 +59,7 @@ export default function Members() {
     const t = setTimeout(load, 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, status]);
+  }, [search, status, page]);
 
   async function handleCreate(e) {
     e.preventDefault();
@@ -87,10 +100,20 @@ export default function Members() {
         <Input
           placeholder="Search by name, member ID, or phone…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
           className="max-w-xs"
         />
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="max-w-[160px]">
+        <Select
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+          className="max-w-[160px]"
+        >
           <option value="">All statuses</option>
           <option value="active">Active</option>
           <option value="expired">Expired</option>
@@ -112,6 +135,7 @@ export default function Members() {
           { key: 'actions', header: '', render: (m) => <Button variant="ghost" onClick={() => setLoginMember(m)}>Login Details</Button> },
         ]}
       />
+      <Pagination label="Members pages" page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} disabled={loading} />
 
       <Modal open={modalOpen} onClose={closeModal} title={createdInfo ? 'Member added' : 'Add a new member'}>
         {createdInfo ? (

@@ -3,10 +3,12 @@ import { hashPassword, generateTempPassword } from '../utils/password.js';
 import {
   normalizeOptionalText,
   normalizeRequiredText,
+  parsePagination,
   requireAllowedValue,
   requireFields,
   ValidationError,
 } from '../utils/validate.js';
+import { memberSearchFilter } from '../utils/search.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { logActivity } from '../services/activityLogger.js';
 import { generateMemberCode } from '../services/memberCode.js';
@@ -16,31 +18,40 @@ import { computeMemberStatus } from '../utils/memberStatus.js';
 import { getSignedViewUrls } from '../services/progressPhotoStorage.js';
 
 const MEMBER_GENDERS = ['male', 'female'];
+// Values of the member_status enum in database/schema.sql.
+const MEMBER_STATUSES = ['active', 'expired', 'inactive'];
 
 export const listMembers = asyncHandler(async (req, res) => {
   await syncExpiredMembers(req.gymId);
 
-  const { search, status, page = 1, pageSize = 20 } = req.query;
+  const searchFilter = memberSearchFilter(req.query.search);
+  const status = requireAllowedValue(req.query.status, 'status', MEMBER_STATUSES, { optional: true });
+  const { page, pageSize } = parsePagination(req.query, { defaultPageSize: 20 });
+
   let query = supabase
     .from('members')
     .select('id, member_code, full_name, phone, gender, join_date, membership_plan_id, start_date, expiry_date, status, photo_url, created_at', { count: 'exact' })
     .eq('gym_id', req.gymId);
 
-  if (search) {
-    query = query.or(`full_name.ilike.%${search}%,member_code.ilike.%${search}%,phone.ilike.%${search}%`);
+  if (searchFilter) {
+    query = query.or(searchFilter);
   }
   if (status) {
     query = query.eq('status', status);
   }
 
-  const from = (Number(page) - 1) * Number(pageSize);
-  const to = from + Number(pageSize) - 1;
-  query = query.order('created_at', { ascending: false }).range(from, to);
+  const from = (page - 1) * pageSize;
+  // id breaks ties between members created at the same moment (bulk
+  // imports), so no member is skipped or repeated across pages.
+  query = query
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: true })
+    .range(from, from + pageSize - 1);
 
   const { data, error, count } = await query;
   if (error) throw error;
 
-  res.json({ members: data, total: count, page: Number(page), pageSize: Number(pageSize) });
+  res.json({ members: data, total: count, page, pageSize });
 });
 
 export const getMember = asyncHandler(async (req, res) => {

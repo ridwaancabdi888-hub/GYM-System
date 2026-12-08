@@ -8,6 +8,7 @@ import {
   ValidationError,
 } from '../utils/validate.js';
 import { todayIsoDate } from '../utils/dates.js';
+import { memberSearchFilter } from '../utils/search.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { logActivity } from '../services/activityLogger.js';
 import { listLatestSubscriptionsWithStatus } from '../services/subscriptionStatus.js';
@@ -28,15 +29,15 @@ export const listMembershipStatus = asyncHandler(async (req, res) => {
 // (e.g. a Cashier) can find a member to charge without needing the broader
 // "members" permission.
 export const lookupMembers = asyncHandler(async (req, res) => {
-  const { search = '' } = req.query;
+  const searchFilter = memberSearchFilter(req.query.search);
   let query = supabase
     .from('members')
     .select('id, member_code, full_name, phone, status')
     .eq('gym_id', req.gymId)
     .limit(10);
 
-  if (search) {
-    query = query.or(`full_name.ilike.%${search}%,member_code.ilike.%${search}%,phone.ilike.%${search}%`);
+  if (searchFilter) {
+    query = query.or(searchFilter);
   }
 
   const { data, error } = await query;
