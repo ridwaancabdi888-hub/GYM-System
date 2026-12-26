@@ -13,6 +13,7 @@ import {
 } from '../services/progressPhotoStorage.js';
 
 const PHOTO_TYPES = ['before', 'progress', 'after'];
+export const PHOTO_NOTE_MAX = 500;
 
 export const myProfile = asyncHandler(async (req, res) => {
   await syncExpiredMembers(req.auth.gymId);
@@ -113,6 +114,10 @@ export const uploadMyProgressPhoto = asyncHandler(async (req, res) => {
   if (!PHOTO_TYPES.includes(photoType)) {
     throw new ValidationError(`photoType must be one of: ${PHOTO_TYPES.join(', ')}`);
   }
+  const note = typeof req.body.note === 'string' ? req.body.note.trim() : '';
+  if (note.length > PHOTO_NOTE_MAX) {
+    throw new ValidationError(`note must be at most ${PHOTO_NOTE_MAX} characters`);
+  }
 
   const storagePath = await uploadToStorage({
     memberId: req.auth.id,
@@ -127,11 +132,18 @@ export const uploadMyProgressPhoto = asyncHandler(async (req, res) => {
       member_id: req.auth.id,
       storage_path: storagePath,
       photo_type: photoType,
-      note: req.body.note || null,
+      note: note || null,
     })
     .select()
     .single();
-  if (error) throw error;
+  if (error) {
+    // Without a row the file could never be shown or deleted again: remove
+    // the private photo instead of leaving it orphaned in storage.
+    await deleteProgressPhotoFile(storagePath).catch((cleanupError) => {
+      console.error('Could not remove an orphaned progress photo', storagePath, cleanupError);
+    });
+    throw error;
+  }
 
   const urlByPath = await getSignedViewUrls([storagePath]);
   res.status(201).json({ photo: { ...photo, url: urlByPath[storagePath] || null } });
@@ -146,9 +158,24 @@ export const deleteMyProgressPhoto = asyncHandler(async (req, res) => {
     .maybeSingle();
   if (!photo) return res.status(404).json({ error: 'Photo not found' });
 
-  await deleteProgressPhotoFile(photo.storage_path);
-  const { error } = await supabase.from('progress_photos').delete().eq('id', photo.id);
+  // Row first, file second: if the file went first and the row delete then
+  // failed, the gallery kept an entry whose image no longer existed.
+  const { data: removed, error } = await supabase
+    .from('progress_photos')
+    .delete()
+    .eq('id', photo.id)
+    .eq('member_id', req.auth.id)
+    .select('id');
   if (error) throw error;
+  if (!removed || removed.length === 0) return res.status(404).json({ error: 'Photo not found' });
+
+  try {
+    await deleteProgressPhotoFile(photo.storage_path);
+  } catch (fileError) {
+    // The photo is already gone from the member's gallery; only storage
+    // clean-up is left, so log it rather than report a failed delete.
+    console.error('Progress photo row deleted but its file could not be removed', photo.storage_path, fileError);
+  }
 
   res.json({ success: true });
 });
