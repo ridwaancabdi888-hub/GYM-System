@@ -4,6 +4,7 @@ import { memberSearchFilter } from '../utils/search.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { logActivity } from '../services/activityLogger.js';
 import { computeMemberStatus } from '../utils/memberStatus.js';
+import { gymTimeOfDay, todayIsoDate } from '../utils/dates.js';
 
 // Lightweight member lookup for staff who only have the "attendance"
 // permission (e.g. a Receptionist), so they can search a member to check in
@@ -69,7 +70,7 @@ export const checkIn = asyncHandler(async (req, res) => {
   }
 
   const now = new Date();
-  const today = now.toISOString().slice(0, 10);
+  const today = todayIsoDate(now);
 
   const { data: existingRows } = await supabase
     .from('attendance')
@@ -93,8 +94,8 @@ export const checkIn = asyncHandler(async (req, res) => {
     .insert({
       gym_id: req.gymId,
       member_id: member.id,
-      check_in_date: now.toISOString().slice(0, 10),
-      check_in_time: now.toTimeString().slice(0, 8),
+      check_in_date: today,
+      check_in_time: gymTimeOfDay(now),
       recorded_by: req.auth.id,
     })
     .select()

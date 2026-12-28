@@ -16,6 +16,7 @@ import { generateMemberQrDataUrl } from '../services/qrcode.js';
 import { syncExpiredMembers } from '../services/memberMaintenance.js';
 import { computeMemberStatus } from '../utils/memberStatus.js';
 import { getSignedViewUrls } from '../services/progressPhotoStorage.js';
+import { addDaysToIsoDate, todayIsoDate } from '../utils/dates.js';
 
 const MEMBER_GENDERS = ['male', 'female'];
 // Values of the member_status enum in database/schema.sql.
@@ -86,10 +87,8 @@ export const createMember = asyncHandler(async (req, res) => {
     const { data: planRow } = await supabase.from('membership_plans').select('duration_days, price').eq('id', membershipPlanId).eq('gym_id', req.gymId).maybeSingle();
     if (!planRow) throw new ValidationError('membershipPlanId is not valid for this gym');
     plan = planRow;
-    startDate = new Date().toISOString().slice(0, 10);
-    const expiry = new Date();
-    expiry.setDate(expiry.getDate() + plan.duration_days);
-    expiryDate = expiry.toISOString().slice(0, 10);
+    startDate = todayIsoDate();
+    expiryDate = addDaysToIsoDate(startDate, plan.duration_days);
   }
 
   const tempPassword = generateTempPassword();

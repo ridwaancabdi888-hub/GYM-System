@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { todayIsoDate } from '../utils/dates.js';
 
 // There is no cron job in this serverless deployment, so membership expiry
 // is enforced lazily: any time a gym's member list or reports are read, we
@@ -6,7 +7,7 @@ import { supabase } from '../config/supabase.js';
 // Deactivated ('inactive') members are left untouched — that status only
 // changes via an explicit staff action.
 export async function syncExpiredMembers(gymId) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
   const { error } = await supabase
     .from('members')
     .update({ status: 'expired' })

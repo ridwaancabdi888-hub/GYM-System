@@ -1,11 +1,12 @@
 import { supabase } from '../config/supabase.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { syncExpiredMembers } from '../services/memberMaintenance.js';
+import { addDaysToIsoDate, todayIsoDate } from '../utils/dates.js';
 
 export const summary = asyncHandler(async (req, res) => {
   const gymId = req.gymId;
   await syncExpiredMembers(gymId);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [
@@ -42,14 +43,12 @@ export const paymentsReport = asyncHandler(async (req, res) => {
   const gymId = req.gymId;
 
   const days = range === 'monthly' ? 180 : 30;
-  const since = new Date();
-  since.setDate(since.getDate() - days);
 
   const { data, error } = await supabase
     .from('payments')
     .select('amount, payment_date')
     .eq('gym_id', gymId)
-    .gte('payment_date', since.toISOString().slice(0, 10))
+    .gte('payment_date', addDaysToIsoDate(todayIsoDate(), -days))
     .order('payment_date', { ascending: true });
   if (error) throw error;
 

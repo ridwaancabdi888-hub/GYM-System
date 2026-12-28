@@ -1,3 +1,4 @@
+import { todayIsoDate } from './dates.js';
 // Membership payment status is always derived from balance + due date —
 // never stored — so it updates automatically with no manual step:
 //   Paid            paid >= due
@@ -11,6 +12,6 @@ export function computePaymentStatus(amountDue, amountPaid, dueDate) {
   if (paid >= due) return 'paid';
   if (paid > 0) return 'partially_paid';
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
   return dueDate && dueDate <= today ? 'unpaid' : 'pending';
 }

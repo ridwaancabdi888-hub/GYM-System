@@ -5,6 +5,7 @@ import DataTable from '../../components/DataTable.jsx';
 import { Button, Input } from '../../components/FormField.jsx';
 import Pagination from '../../components/Pagination.jsx';
 import { createLatestRequestGuard, memberLookupStatus } from '../../utils/latestRequest.js';
+import { gymTodayIsoDate } from '../../utils/gymDate.js';
 
 const SCAN_COOLDOWN_MS = 2000;
 const MEMBER_CODE_PATTERN = /^M\d+$/i;
@@ -38,7 +39,7 @@ export default function Attendance() {
     setLoading(true);
     try {
       const { data } = await api.get('/attendance', {
-        params: { date: new Date().toISOString().slice(0, 10), page: pageRef.current, pageSize: PAGE_SIZE },
+        params: { date: gymTodayIsoDate(), page: pageRef.current, pageSize: PAGE_SIZE },
       });
       setRecords(data.attendance);
       setTotal(data.total || 0);
